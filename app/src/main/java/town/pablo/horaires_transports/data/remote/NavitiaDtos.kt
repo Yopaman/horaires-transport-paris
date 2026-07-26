@@ -1,0 +1,88 @@
+package town.pablo.horaires_transports.data.remote
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/* ---- /places (stop search / autocomplete) ---- */
+
+@Serializable
+data class PlacesResponse(
+    val places: List<NavitiaPlace> = emptyList(),
+)
+
+@Serializable
+data class NavitiaPlace(
+    val id: String = "",
+    val name: String = "",
+    @SerialName("embedded_type") val embeddedType: String = "",
+    val quality: Int = 0,
+    @SerialName("stop_area") val stopArea: NavitiaStopArea? = null,
+)
+
+@Serializable
+data class NavitiaStopArea(
+    val id: String = "",
+    val name: String = "",
+    val label: String = "",
+    @SerialName("administrative_regions") val administrativeRegions: List<AdminRegion> = emptyList(),
+    val lines: List<NavitiaLine> = emptyList(),
+)
+
+@Serializable
+data class AdminRegion(
+    val name: String = "",
+    val label: String = "",
+    @SerialName("zip_code") val zipCode: String = "",
+    val level: Int = 0,
+)
+
+@Serializable
+data class NavitiaLine(
+    val id: String = "",
+    val code: String = "",
+    val name: String = "",
+    val color: String = "",
+    @SerialName("text_color") val textColor: String = "",
+    @SerialName("physical_modes") val physicalModes: List<NavitiaMode> = emptyList(),
+    @SerialName("commercial_mode") val commercialMode: NavitiaMode? = null,
+)
+
+@Serializable
+data class NavitiaMode(
+    val id: String = "",
+    val name: String = "",
+)
+
+/* ---- /stop_schedules (per-route timetable, realtime or theoretical) ---- */
+
+@Serializable
+data class StopSchedulesResponse(
+    @SerialName("stop_schedules") val stopSchedules: List<StopSchedule> = emptyList(),
+)
+
+@Serializable
+data class StopSchedule(
+    @SerialName("display_informations") val displayInformations: DisplayInformations = DisplayInformations(),
+    @SerialName("date_times") val dateTimes: List<NavitiaDateTime> = emptyList(),
+    @SerialName("additional_informations") val additionalInformations: String? = null,
+)
+
+@Serializable
+data class DisplayInformations(
+    val direction: String = "",
+    val code: String = "",
+    val label: String = "",
+    val name: String = "",
+    val network: String = "",
+    val color: String = "",
+    @SerialName("text_color") val textColor: String = "",
+    @SerialName("physical_mode") val physicalMode: String = "",
+    @SerialName("commercial_mode") val commercialMode: String = "",
+)
+
+@Serializable
+data class NavitiaDateTime(
+    @SerialName("date_time") val dateTime: String = "",
+    @SerialName("base_date_time") val baseDateTime: String = "",
+    @SerialName("data_freshness") val dataFreshness: String = "",
+)

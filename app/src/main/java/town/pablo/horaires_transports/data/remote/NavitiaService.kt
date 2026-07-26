@@ -1,0 +1,42 @@
+package town.pablo.horaires_transports.data.remote
+
+import retrofit2.http.GET
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+/**
+ * IDFM PRIM — Navitia general v2.
+ * Base URL: https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/
+ * Auth: header "apikey".
+ */
+interface NavitiaService {
+
+    /** Autocomplete stops by name. */
+    @GET("places")
+    suspend fun places(
+        @Query("q") query: String,
+        @Query("type[]") type: String = "stop_area",
+        @Query("count") count: Int = 20,
+        @Query("depth") depth: Int = 2,
+        @Query("disable_geojson") disableGeojson: Boolean = true,
+    ): PlacesResponse
+
+    /**
+     * Per-route timetable at a stop_area.
+     * Use data_freshness="realtime" for live next passages, "base_schedule" for the
+     * theoretical day used to derive first/last of service.
+     */
+    @GET("stop_areas/{id}/stop_schedules")
+    suspend fun stopSchedules(
+        @Path("id", encoded = true) stopAreaId: String,
+        @Query("from_datetime") fromDatetime: String,
+        @Query("duration") duration: Int,
+        @Query("data_freshness") dataFreshness: String,
+        @Query("items_per_schedule") itemsPerSchedule: Int,
+        @Query("disable_geojson") disableGeojson: Boolean = true,
+    ): StopSchedulesResponse
+
+    companion object {
+        const val BASE_URL = "https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/"
+    }
+}
