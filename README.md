@@ -1,3 +1,12 @@
+> [!CAUTION]
+> Cette application est entièrement réalisée avec un agent IA et la grande majorité du code n'est pas vérifié.
+> J'ai créé ce projet pour une utilisation personnelle, et je ne recommande à personne de l'utiliser. Si vous voulez
+> tout de meme le faire, le code est disponible.
+
+À partir de cette ligne, le texte est écrit par claude.
+
+=====
+
 # Horaires Transports
 
 Application Android pour les horaires des transports en commun d'Île-de-France, dans l'esprit de
@@ -5,7 +14,6 @@ Application Android pour les horaires des transports en commun d'Île-de-France,
 
 - 🔎 **Recherche** de n'importe quel arrêt — métro, RER, Transilien, tram, bus (et Noctilien).
 - ⏱️ **Prochains passages** en temps réel, regroupés par ligne et par direction.
-- 🧭 **Terminus par passage** affiché quand une même direction mélange plusieurs terminus.
 - 🌙 **Premier et dernier passage de la journée** mis en avant par ligne/direction, calculés depuis
   l'horaire théorique — aucune heure codée en dur.
 - ⭐ **Favoris** par ligne, affichés sur l'écran d'accueil avec leurs prochains passages.
@@ -26,20 +34,3 @@ L'application utilise l'API **Île-de-France Mobilités PRIM** et nécessite une
    ```
 
 Sans clé, l'application se lance mais affiche « clé API manquante » à la place des horaires.
-
-## Ouvrir et lancer
-
-Ouvrez le projet dans **Android Studio**, puis lancez l'application sur un appareil ou un émulateur
-avec le bouton **Run** ▶.
-
-## Structure du projet
-
-```
-data/remote/   Services Retrofit (NavitiaService, SiriService) + DTOs + ApiKeyInterceptor
-data/local/    Favoris Room (entité / DAO / base) — favoris au niveau de la ligne
-data/          TransitRepository (recherche, tableau des passages, premier/dernier) + FavoritesRepository
-domain/        Modèles, correspondance des modes de transport et des couleurs
-di/            AppContainer (injection manuelle, détenu par HorairesApp)
-ui/            Écrans Compose (Accueil, Recherche, Détail) + ViewModels + thème + navigation
-widget/        Glance FavoritesWidget + receiver
-```
