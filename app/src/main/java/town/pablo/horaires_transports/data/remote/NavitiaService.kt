@@ -33,6 +33,9 @@ interface NavitiaService {
         @Query("duration") duration: Int,
         @Query("data_freshness") dataFreshness: String,
         @Query("items_per_schedule") itemsPerSchedule: Int,
+        // Number of route schedules returned. Navitia defaults to 10, which at a multi-mode hub
+        // returns only the buses (they sort first) and hides metro/RER/tram. 100 is the max.
+        @Query("count") count: Int,
         @Query("disable_geojson") disableGeojson: Boolean = true,
     ): StopSchedulesResponse
 

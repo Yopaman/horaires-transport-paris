@@ -153,14 +153,19 @@ private fun DirectionCard(
                 }
             }
 
-            if (board.upcoming.isEmpty()) {
-                Text(
+            val hasDestinations = board.upcoming.any { it.destination != null }
+            when {
+                board.upcoming.isEmpty() -> Text(
                     stringResource(R.string.no_departures),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Mixed terminuses (e.g. Villiers vs Tournan): one row per passage so the
+                // destination fits next to its time.
+                hasDestinations -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    board.upcoming.forEach { DepartureRow(it) }
+                }
+                else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     board.upcoming.forEach { DepartureChip(it) }
                 }
             }
@@ -198,6 +203,48 @@ private fun DepartureChip(departure: Departure) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (departure.isLastOfDay) Tag(stringResource(R.string.last_of_day), MaterialTheme.colorScheme.tertiary)
+        if (departure.isFirstOfDay) Tag(stringResource(R.string.first_of_day), MaterialTheme.colorScheme.secondary)
+    }
+}
+
+/** One passage per line, showing its own terminus — used when a board mixes destinations. */
+@Composable
+private fun DepartureRow(departure: Departure) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (departure.isRealtime) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondary)
+            )
+        }
+        Text(
+            text = if (departure.waitMinutes <= 0) stringResource(R.string.now)
+            else "${departure.waitMinutes} ${stringResource(R.string.minutes_short)}",
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+        )
+        Text(
+            text = departure.time.hhmm(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        departure.destination?.let { dest ->
+            Text(
+                text = "→ $dest",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+        }
         if (departure.isLastOfDay) Tag(stringResource(R.string.last_of_day), MaterialTheme.colorScheme.tertiary)
         if (departure.isFirstOfDay) Tag(stringResource(R.string.first_of_day), MaterialTheme.colorScheme.secondary)
     }

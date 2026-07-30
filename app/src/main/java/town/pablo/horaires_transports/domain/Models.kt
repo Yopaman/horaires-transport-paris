@@ -36,6 +36,9 @@ data class Departure(
     val isRealtime: Boolean,
     val isFirstOfDay: Boolean = false,
     val isLastOfDay: Boolean = false,
+    // Terminus of this specific passage; set when a board mixes several terminuses
+    // (e.g. RER E to Villiers-sur-Marne vs Tournan). Null when it equals the board direction.
+    val destination: String? = null,
 )
 
 /** Next passages for one line in one direction, plus the day's service bounds. */

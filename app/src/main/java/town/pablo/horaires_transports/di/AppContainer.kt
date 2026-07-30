@@ -14,6 +14,7 @@ import town.pablo.horaires_transports.data.TransitRepository
 import town.pablo.horaires_transports.data.local.AppDatabase
 import town.pablo.horaires_transports.data.remote.ApiKeyInterceptor
 import town.pablo.horaires_transports.data.remote.NavitiaService
+import town.pablo.horaires_transports.data.remote.SiriService
 import town.pablo.horaires_transports.widget.FavoritesWidget
 import androidx.glance.appwidget.updateAll
 import java.util.concurrent.TimeUnit
@@ -43,12 +44,21 @@ class AppContainer(private val appContext: Context) {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    private val converterFactory = json.asConverterFactory("application/json".toMediaType())
+
     private val navitiaService: NavitiaService = Retrofit.Builder()
         .baseUrl(NavitiaService.BASE_URL)
         .client(okHttpClient)
-        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .addConverterFactory(converterFactory)
         .build()
         .create(NavitiaService::class.java)
+
+    private val siriService: SiriService = Retrofit.Builder()
+        .baseUrl(SiriService.BASE_URL)
+        .client(okHttpClient)
+        .addConverterFactory(converterFactory)
+        .build()
+        .create(SiriService::class.java)
 
     private val database: AppDatabase = Room.databaseBuilder(
         appContext.applicationContext,
@@ -56,7 +66,7 @@ class AppContainer(private val appContext: Context) {
         "horaires.db",
     ).fallbackToDestructiveMigration(dropAllTables = true).build()
 
-    val transitRepository = TransitRepository(navitiaService)
+    val transitRepository = TransitRepository(navitiaService, siriService)
     val favoritesRepository = FavoritesRepository(
         dao = database.favoriteDao(),
         onFavoritesChanged = { FavoritesWidget().updateAll(appContext.applicationContext) },

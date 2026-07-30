@@ -58,6 +58,10 @@ data class NavitiaMode(
 @Serializable
 data class StopSchedulesResponse(
     @SerialName("stop_schedules") val stopSchedules: List<StopSchedule> = emptyList(),
+    // Terminus stop_areas referenced by each passage's "terminus" link (id -> object with a name).
+    val terminus: List<NavitiaTerminus> = emptyList(),
+    // Headsign overrides ("Tournan") referenced by a passage's "notes" link.
+    val notes: List<NavitiaNote> = emptyList(),
 )
 
 @Serializable
@@ -65,6 +69,30 @@ data class StopSchedule(
     @SerialName("display_informations") val displayInformations: DisplayInformations = DisplayInformations(),
     @SerialName("date_times") val dateTimes: List<NavitiaDateTime> = emptyList(),
     @SerialName("additional_informations") val additionalInformations: String? = null,
+    // Carries the line link ("line:IDFM:C01145") used to match SIRI realtime.
+    val links: List<NavitiaLink> = emptyList(),
+)
+
+@Serializable
+data class NavitiaTerminus(
+    val id: String = "",
+    val name: String = "",
+)
+
+@Serializable
+data class NavitiaNote(
+    val id: String = "",
+    val value: String = "",
+    val category: String = "",
+)
+
+@Serializable
+data class NavitiaLink(
+    val type: String = "",
+    val rel: String = "",
+    val id: String = "",
+    val category: String = "",
+    val value: String = "",
 )
 
 @Serializable
@@ -85,4 +113,6 @@ data class NavitiaDateTime(
     @SerialName("date_time") val dateTime: String = "",
     @SerialName("base_date_time") val baseDateTime: String = "",
     @SerialName("data_freshness") val dataFreshness: String = "",
+    // Per-passage links: rel="terminus" -> a NavitiaTerminus id; type="notes" -> a NavitiaNote id.
+    val links: List<NavitiaLink> = emptyList(),
 )

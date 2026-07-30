@@ -50,7 +50,7 @@ class FavoritesWidget : GlanceAppWidget() {
 
         val stations: List<WidgetStation> = favLines.groupBy { it.stationId }.map { (stationId, lines) ->
             val boardsByKey = if (container.apiKeyConfigured) {
-                runCatching { container.transitRepository.getStationBoard(stationId).directions }
+                runCatching { container.transitRepository.getWidgetBoard(stationId) }
                     .getOrDefault(emptyList())
                     .associateBy { FavoritesRepository.keyOf(it.line.key, it.direction) }
             } else emptyMap()
@@ -65,7 +65,8 @@ class FavoritesWidget : GlanceAppWidget() {
                         color = fav.lineColor,
                         textColor = fav.lineTextColor,
                         direction = fav.direction,
-                        waits = board?.upcoming?.take(3)?.map { it.waitMinutes } ?: emptyList(),
+                        departures = board?.upcoming?.take(3)
+                            ?.map { WidgetDeparture(it.waitMinutes, it.destination) } ?: emptyList(),
                     )
                 },
             )
@@ -93,8 +94,9 @@ data class WidgetLine(
     val color: Long,
     val textColor: Long,
     val direction: String,
-    val waits: List<Long>,
+    val departures: List<WidgetDeparture>,
 )
+data class WidgetDeparture(val waitMinutes: Long, val destination: String?)
 
 private fun openStationIntent(context: Context, id: String, name: String): Intent =
     Intent(
@@ -173,18 +175,32 @@ private fun openStationIntentHolder(station: WidgetStation): Intent {
 
 @Composable
 private fun WidgetLineRow(line: WidgetLine) {
-    val waits = line.waits.joinToString(" · ") { if (it <= 0) "0" else it.toString() }
+    // Show per-passage destinations when a board mixes terminuses (e.g. Villiers vs Tournan).
+    val mixed = line.departures.any { it.destination != null }
     Row(
         modifier = GlanceModifier.fillMaxWidth().padding(top = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         Badge(line)
         Spacer(GlanceModifier.width(8.dp))
-        Text(
-            text = if (waits.isBlank()) "—" else "$waits min",
-            style = TextStyle(color = GlanceTheme.colors.onSurface),
-            modifier = GlanceModifier.defaultWeight(),
-        )
+        if (mixed) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                line.departures.forEach { dep ->
+                    Text(
+                        text = "${if (dep.waitMinutes <= 0) "0" else dep.waitMinutes} min → ${dep.destination ?: line.direction}",
+                        style = TextStyle(color = GlanceTheme.colors.onSurface),
+                        maxLines = 1,
+                    )
+                }
+            }
+        } else {
+            val waits = line.departures.joinToString(" · ") { if (it.waitMinutes <= 0) "0" else it.waitMinutes.toString() }
+            Text(
+                text = if (waits.isBlank()) "—" else "$waits min",
+                style = TextStyle(color = GlanceTheme.colors.onSurface),
+                modifier = GlanceModifier.defaultWeight(),
+            )
+        }
     }
 }
 
