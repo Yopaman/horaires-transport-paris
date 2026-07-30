@@ -1,11 +1,9 @@
 > [!CAUTION]
-> Cette application est entièrement réalisée avec un agent IA et la grande majorité du code n'est pas vérifié.
-> J'ai créé ce projet pour une utilisation personnelle, et je ne recommande à personne de l'utiliser. Si vous voulez
-> tout de meme le faire, le code est disponible.
+> Cette application est entièrement réalisée à l'aide un agent IA et la grande majorité du code n'est pas vérifié. J'ai créé ce projet pour une utilisation personnelle, et je ne recommande à personne de l'utiliser. Si vous voulez tout de meme le faire, le code est disponible.
 
 À partir de cette ligne, le texte est écrit par claude.
 
-=====
+--------
 
 # Horaires Transports
 
