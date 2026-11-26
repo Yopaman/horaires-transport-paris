@@ -1,19 +1,10 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
-}
-
-// Read the IDFM PRIM API key from local.properties (git-ignored) or the environment.
-val primApiKey: String = run {
-    val props = Properties()
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { props.load(it) }
-    props.getProperty("PRIM_API_KEY") ?: System.getenv("PRIM_API_KEY") ?: ""
 }
 
 android {
@@ -30,8 +21,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        buildConfigField("String", "PRIM_API_KEY", "\"$primApiKey\"")
     }
 
     buildTypes {

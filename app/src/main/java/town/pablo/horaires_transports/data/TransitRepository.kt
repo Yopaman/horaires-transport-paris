@@ -1,5 +1,6 @@
 package town.pablo.horaires_transports.data
 
+import retrofit2.HttpException
 import town.pablo.horaires_transports.data.remote.DisplayInformations
 import town.pablo.horaires_transports.data.remote.NavitiaDateTime
 import town.pablo.horaires_transports.data.remote.NavitiaPlace
@@ -40,6 +41,20 @@ class TransitRepository(
             .mapNotNull { it.toStation() }
             .distinctBy { it.id }
     }
+
+    /**
+     * Checks a candidate PRIM key with a tiny search. [ApiKeyCheck.Invalid] only on an explicit
+     * auth refusal (401/403); any other error (offline, server down) is returned as a failure so
+     * the caller can still accept the key.
+     */
+    suspend fun checkApiKey(key: String): Result<ApiKeyCheck> =
+        runCatching { navitia.places(query = "Châtelet", count = 1, apiKey = key) }.fold(
+            onSuccess = { Result.success(ApiKeyCheck.Valid) },
+            onFailure = { e ->
+                if (e is HttpException && (e.code() == 401 || e.code() == 403)) Result.success(ApiKeyCheck.Invalid)
+                else Result.failure(e)
+            },
+        )
 
     /** Live board (realtime next passages) enriched with each direction's first/last of day. */
     suspend fun getStationBoard(stationId: String): StationBoard {
@@ -140,6 +155,8 @@ private val SIRI_MODES = setOf(TransportMode.BUS, TransportMode.NIGHT_BUS)
  * derive first/last per (line, direction). [terminusNames]/[noteValues] resolve each passage's
  * terminus. [siriByLine] provides realtime passages for bus lines (Navitia has none).
  */
+enum class ApiKeyCheck { Valid, Invalid }
+
 internal fun buildStationBoard(
     stationId: String,
     now: LocalDateTime,

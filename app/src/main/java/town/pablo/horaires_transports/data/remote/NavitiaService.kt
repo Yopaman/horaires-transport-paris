@@ -1,6 +1,7 @@
 package town.pablo.horaires_transports.data.remote
 
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -19,6 +20,8 @@ interface NavitiaService {
         @Query("count") count: Int = 20,
         @Query("depth") depth: Int = 2,
         @Query("disable_geojson") disableGeojson: Boolean = true,
+        /** Overrides the stored key (used to validate a candidate key); null = stored key. */
+        @Header("apikey") apiKey: String? = null,
     ): PlacesResponse
 
     /**

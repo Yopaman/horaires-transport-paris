@@ -17,10 +17,10 @@ Package: `town.pablo.horaires_transports`. Single `:app` module. Jetpack Compose
 No `java` is on PATH in this environment. Use the nix JDK 21:
 
 ```bash
-export JAVA_HOME=/nix/store/102gxd1lf8cniz9zzsxn7mdmnar8w0jz-openjdk-21.0.12+2
+export JAVA_HOME=/nix/store/74icc1j3bvsjqs51mih1qh9gafawpdq2-openjdk-21.0.13.0.2+1
 export PATH="$JAVA_HOME/bin:$PATH"
 export GRADLE_OPTS="-Dorg.gradle.daemon=false"
-./gradlew :app:testDebugUnitTest    # unit tests — no API key needed
+./gradlew :app:testDebugUnitTest    # unit tests
 ./gradlew :app:assembleDebug        # debug APK -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:installDebug         # install to a connected device (adb)
 ```
@@ -43,16 +43,13 @@ AGP 9.3.1 ships **built-in Kotlin**, which breaks the usual Compose setup:
 
 ## API key
 
-The app uses the **IDFM PRIM** API. Put your key in `local.properties` (git-ignored):
-
-```
-PRIM_API_KEY=your_key_here
-```
-
-`app/build.gradle.kts` reads it from `local.properties` **or** the `PRIM_API_KEY` env var, exposing
-`BuildConfig.PRIM_API_KEY` (falls back to `""` → the app reports the key as missing). It's injected
-as the `apikey` header by `ApiKeyInterceptor`. Get/subscribe the key at
-https://prim.iledefrance-mobilites.fr (subscribe it to *Navitia general v2* and *stop-monitoring*).
+The app uses the **IDFM PRIM** API with a key **each user enters at runtime** — nothing is baked
+into the APK. On first launch (no stored key) `AppNavHost` opens `ui/setup/ApiKeyScreen`; the key
+can be changed later from the ⚙ action on Home. The key is checked with a 1-result `places` call
+(rejected only on 401/403; offline → saved unverified), stored in private SharedPreferences by
+`data/ApiKeyStore`, and read **per request** by `ApiKeyInterceptor` (redacted from HTTP logs).
+Users get/subscribe a key at https://prim.iledefrance-mobilites.fr (*Navitia general v2* and
+*stop-monitoring*).
 
 ## Data sources & quirks
 
@@ -88,7 +85,7 @@ data/local/    Room: FavoriteLine entity/DAO, AppDatabase (line-level favourites
 data/          TransitRepository (board building), FavoritesRepository
 domain/        Models (Station, LineRef, Departure, DirectionBoard, StationBoard), Modes helpers
 di/            AppContainer — manual DI held by HorairesApp
-ui/            Compose screens (home, search, detail) + ViewModels, theme, components, format
+ui/            Compose screens (setup, home, search, detail) + ViewModels, theme, components, format
 widget/        Glance FavoritesWidget (refreshes only on the ↻ button, never automatically)
 ```
 
@@ -103,4 +100,4 @@ widget/        Glance FavoritesWidget (refreshes only on the ↻ button, never a
 ## Housekeeping
 
 Don't commit build artifacts (`app/release/`, `/build`) or IDE files (`.idea/…`). `local.properties`
-is git-ignored — never commit the API key. Commit only when asked; the user pushes manually.
+is git-ignored. Never hardcode an API key. Commit only when asked; the user pushes manually.
