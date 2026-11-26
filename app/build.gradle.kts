@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -6,6 +7,18 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// Release signing, read from env vars (CI) or local.properties (local builds). If any value is
+// missing, the release APK is built unsigned. ANDROID_KEYSTORE_PATH is relative to the repo root
+// or absolute. Never commit the keystore or its passwords.
+val signingProps: Map<String, String?> = run {
+    val props = Properties()
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { props.load(it) }
+    listOf("ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")
+        .associateWith { System.getenv(it)?.takeIf(String::isNotBlank) ?: props.getProperty(it) }
+}
+val hasReleaseSigning = signingProps.values.all { !it.isNullOrBlank() }
 
 android {
     namespace = "town.pablo.horaires_transports"
@@ -23,8 +36,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(signingProps.getValue("ANDROID_KEYSTORE_PATH")!!)
+                storePassword = signingProps.getValue("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = signingProps.getValue("ANDROID_KEY_ALIAS")
+                keyPassword = signingProps.getValue("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false
             }
