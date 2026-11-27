@@ -36,11 +36,11 @@
     <!-- API key setup -->
     <string name="api_key_title">Clé API IDFM</string>
     <string name="api_key_intro">Les horaires proviennent de l\'API PRIM d\'Île-de-France Mobilités, qui nécessite une clé personnelle et gratuite.</string>
-    <string name="api_key_steps">1. Créez un compte sur prim.iledefrance-mobilites.fr.\n2. Dans votre profil, ouvrez « Mes jetons d\'authentification » et créez une clé.\n3. Abonnez la clé aux API « Navitia general v2 » et « stop-monitoring ».\n4. Collez-la ci-dessous.</string>
+    <string name="api_key_steps">1. Créez un compte sur prim.iledefrance-mobilites.fr.\n2. Dans votre profil, ouvrez « Mes jetons d\'authentification » et créez une clé.\n3. Collez-la ci-dessous.</string>
     <string name="api_key_open_site">Ouvrir le site PRIM</string>
     <string name="api_key_label">Clé API</string>
     <string name="api_key_save">Enregistrer</string>
-    <string name="api_key_invalid">Clé refusée par l\'API. Vérifiez la clé et ses abonnements.</string>
+    <string name="api_key_invalid">Clé refusée par l\'API. Vérifiez qu\'elle est correctement copiée.</string>
     <string name="api_key_privacy">La clé reste sur cet appareil et n\'est envoyée qu\'à l\'API PRIM.</string>
 
     <!-- Widget -->

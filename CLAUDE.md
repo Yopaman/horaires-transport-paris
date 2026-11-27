@@ -53,8 +53,8 @@ into the APK. On first launch (no stored key) `AppNavHost` opens `ui/setup/ApiKe
 can be changed later from the ⚙ action on Home. The key is checked with a 1-result `places` call
 (rejected only on 401/403; offline → saved unverified), stored in private SharedPreferences by
 `data/ApiKeyStore`, and read **per request** by `ApiKeyInterceptor` (redacted from HTTP logs).
-Users get/subscribe a key at https://prim.iledefrance-mobilites.fr (*Navitia general v2* and
-*stop-monitoring*).
+Users create a key at https://prim.iledefrance-mobilites.fr (account → "Mes jetons
+d'authentification"); no per-API subscription is needed.
 
 ## Data sources & quirks
 
