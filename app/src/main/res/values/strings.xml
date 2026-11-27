@@ -3,6 +3,7 @@
 
     <!-- Home -->
     <string name="home_title">Mes favoris</string>
+    <string name="home_subtitle">Prochains passages de vos lignes</string>
     <string name="home_empty_title">Aucune station favorite</string>
     <string name="home_empty_subtitle">Recherchez une station et ajoutez-la en favori pour voir ses prochains passages ici.</string>
     <string name="search_action">Rechercher une station</string>
@@ -10,6 +11,7 @@
     <!-- Search -->
     <string name="search_hint">Métro, RER, tram, bus…</string>
     <string name="search_empty">Tapez le nom d\'un arrêt pour voir les résultats.</string>
+    <string name="search_stop_overline">Arrêt de bus</string>
     <string name="search_no_results">Aucun résultat</string>
     <string name="clear">Effacer</string>
     <string name="back">Retour</string>
@@ -26,6 +28,7 @@
     <string name="realtime">temps réel</string>
     <string name="theoretical">théorique</string>
     <string name="stop_name">Arrêt %1$s</string>
+    <string name="updated_at">Mis à jour à %1$s</string>
     <string name="first_last_summary">Premier %1$s · Dernier %2$s</string>
     <string name="generic_error">Impossible de charger les horaires. Vérifiez la connexion et la clé API.</string>
     <string name="missing_key">Clé API IDFM manquante. Ajoutez-la depuis l\'écran d\'accueil (⚙).</string>

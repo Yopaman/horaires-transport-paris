@@ -17,7 +17,7 @@
       buildToolsVersion = "37.0.0";
 
       androidComposition = pkgs.androidenv.composeAndroidPackages {
-        platformVersions = [ "37.0" "36" ];
+        platformVersions = [ "37.1" "37.0" "36" ];
         buildToolsVersions = [ buildToolsVersion "36.0.0" ];
         includeEmulator = false;
         includeSystemImages = false;
@@ -28,7 +28,7 @@
 
       # Same SDK plus emulator + an x86_64 system image, for `nix develop .#emulator`.
       emulatorSdk = (pkgs.androidenv.composeAndroidPackages {
-        platformVersions = [ "37.0" "36" ];
+        platformVersions = [ "37.1" "37.0" "36" ];
         buildToolsVersions = [ buildToolsVersion "36.0.0" ];
         includeEmulator = true;
         includeSystemImages = true;

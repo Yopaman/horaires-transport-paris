@@ -23,7 +23,7 @@ val hasReleaseSigning = signingProps.values.all { !it.isNullOrBlank() }
 android {
     namespace = "town.pablo.horaires_transports"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {

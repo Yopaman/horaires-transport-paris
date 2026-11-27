@@ -288,7 +288,8 @@ private fun WidgetContent(snapshot: WidgetSnapshot?, loading: Boolean) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(GlanceTheme.colors.background)
+            .background(GlanceTheme.colors.widgetBackground)
+            .cornerRadius(24.dp)
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxWidth()) {
@@ -301,12 +302,14 @@ private fun WidgetContent(snapshot: WidgetSnapshot?, loading: Boolean) {
                 ),
                 modifier = GlanceModifier.defaultWeight(),
             )
+            // Pill-shaped tonal button (Material 3 Expressive).
             Text(
                 text = if (loading) "↻ …" else "↻ Actualiser",
-                style = TextStyle(color = GlanceTheme.colors.primary, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontWeight = FontWeight.Bold),
                 modifier = GlanceModifier
-                    .cornerRadius(8.dp)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .background(GlanceTheme.colors.primaryContainer)
+                    .cornerRadius(50.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
                     .clickable(actionRunCallback<RefreshFavoritesWidget>()),
             )
         }
@@ -332,19 +335,29 @@ private fun WidgetContent(snapshot: WidgetSnapshot?, loading: Boolean) {
     }
 }
 
+/** One station as its own rounded tonal card, so stations are clearly separated. */
 @Composable
 private fun StationBlock(station: WidgetStation) {
+    // Outer padding = gap between cards (Glance lazy lists have no item spacing).
+    androidx.glance.layout.Box(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
     Column(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .background(GlanceTheme.colors.secondaryContainer)
+            .cornerRadius(20.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .clickable(actionStartActivity(openStationIntentHolder(station))),
     ) {
         Text(
             text = if (station.stale) "${station.name} ⚠" else station.name,
-            style = TextStyle(color = GlanceTheme.colors.onSurface, fontWeight = FontWeight.Bold),
+            style = TextStyle(
+                color = GlanceTheme.colors.onSecondaryContainer,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+            ),
         )
         station.lines.forEach { WidgetLineRow(it) }
+    }
     }
 }
 
@@ -370,7 +383,7 @@ private fun WidgetLineRow(line: WidgetLine) {
                 line.departures.forEach { dep ->
                     Text(
                         text = "${if (dep.waitMinutes <= 0) "0" else dep.waitMinutes} min → ${dep.destination ?: line.direction}",
-                        style = TextStyle(color = GlanceTheme.colors.onSurface),
+                        style = TextStyle(color = GlanceTheme.colors.onSecondaryContainer, fontWeight = FontWeight.Bold),
                         maxLines = 1,
                     )
                 }
@@ -378,13 +391,13 @@ private fun WidgetLineRow(line: WidgetLine) {
                 val waits = line.departures.joinToString(" · ") { if (it.waitMinutes <= 0) "0" else it.waitMinutes.toString() }
                 Text(
                     text = if (waits.isBlank()) "—" else "$waits min",
-                    style = TextStyle(color = GlanceTheme.colors.onSurface),
+                    style = TextStyle(color = GlanceTheme.colors.onSecondaryContainer, fontWeight = FontWeight.Bold),
                 )
             }
             line.stopName?.let { stop ->
                 Text(
                     text = stop,
-                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+                    style = TextStyle(color = GlanceTheme.colors.onSecondaryContainer, fontSize = 11.sp, fontWeight = FontWeight.Normal),
                     maxLines = 1,
                 )
             }

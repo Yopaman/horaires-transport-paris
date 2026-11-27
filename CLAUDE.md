@@ -30,7 +30,8 @@ Headless emulator (KVM available): `avdmanager create avd -n test -k
 "system-images;android-37.0;google_apis;x86_64"` then `emulator -avd test -no-window -gpu
 swiftshader_indirect` (set `ANDROID_AVD_HOME`/`ANDROID_USER_HOME` to a writable dir).
 
-Gradle 9.5.0 · AGP 9.3.1 · compileSdk 37 · minSdk 24 · targetSdk 36.
+Gradle 9.5.0 · AGP 9.3.1 · compileSdk 37.1 (`release(37) { minorApiLevel = 1 }`, required by the
+Compose BOM 2026.11.01) · minSdk 24 · targetSdk 36.
 
 ### AGP 9 built-in Kotlin (important)
 
@@ -113,6 +114,12 @@ widget/        Glance FavoritesWidget + WidgetRefreshWorker (fetch runs in WorkM
 - Match surrounding style: 4-space indent, trailing commas, `runCatching` for network calls with a
   `Log.e("Horaires", …)` on failure.
 - UI strings are French and go through `strings.xml` (`stringResource(R.string.…)`).
+- UI follows **Material 3 Expressive** (material3 1.5, `MaterialExpressiveTheme` + expressive motion
+  in `ui/theme`). Reuse `ui/components`: content is grouped in tonal cards (`cardColor()`,
+  `shapes.extraLarge`) holding segmented rows (`segmentShape` + `segmentColor()`, which is never
+  pure black in dark mode); next departure in a filled `WaitPill`; `LoadingIndicator` instead of
+  spinners; `IconButton(shapes = IconButtonDefaults.shapes())`. The widget mirrors this with
+  rounded `secondaryContainer` station cards.
 
 ## Housekeeping
 
