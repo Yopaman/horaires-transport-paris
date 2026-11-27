@@ -2,11 +2,14 @@ package town.pablo.horaires_transports.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +35,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,9 +45,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,7 +70,6 @@ import town.pablo.horaires_transports.ui.components.segmentColor
 import town.pablo.horaires_transports.ui.components.stopLabel
 import town.pablo.horaires_transports.ui.components.withoutCity
 import town.pablo.horaires_transports.ui.components.segmentShape
-import town.pablo.horaires_transports.ui.components.waitLabel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -81,8 +82,6 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
-    // The FAB shrinks to its icon once the list scrolls, to keep the cards visible.
-    val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     val refreshing = state.items.any { it.board is BoardState.Loading }
     val pullState = rememberPullToRefreshState()
 
@@ -104,12 +103,13 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            MediumExtendedFloatingActionButton(
-                onClick = onSearch,
-                expanded = fabExpanded,
-                icon = { Icon(Icons.Default.Search, contentDescription = null) },
-                text = { Text(stringResource(R.string.search_action)) },
-            )
+            MediumFloatingActionButton(onClick = onSearch) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = stringResource(R.string.search_action),
+                    modifier = Modifier.size(FloatingActionButtonDefaults.MediumIconSize),
+                )
+            }
         },
     ) { padding ->
         PullToRefreshBox(
@@ -237,8 +237,8 @@ private fun DirectionSegment(board: DirectionBoard, stationName: String, index: 
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             LineBadge(board.line)
@@ -259,41 +259,53 @@ private fun DirectionSegment(board: DirectionBoard, stationName: String, index: 
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // Later passages, quieter than the highlighted next one.
-                val later = board.upcoming.drop(1)
-                if (later.isNotEmpty()) {
-                    val labels = later.map { waitLabel(it) }
+                Spacer(Modifier.height(6.dp))
+                NextDepartures(board)
+            }
+        }
+    }
+}
+
+/**
+ * The next passages as pills, the first one highlighted: at least the next two are always shown
+ * when there are two. When the passages go to different terminuses, one row per passage with its
+ * destination.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NextDepartures(board: DirectionBoard) {
+    val upcoming = board.upcoming
+    when {
+        upcoming.isEmpty() -> Text(
+            stringResource(R.string.no_departures),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        upcoming.any { it.destination != null } -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            upcoming.take(MIXED_ROWS).forEachIndexed { i, dep ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WaitPill(dep, emphasized = i == 0)
                     Text(
-                        text = later.zip(labels).joinToString("  ·  ") { (dep, label) ->
-                            dep.destination?.let { "$label → $it" } ?: label
-                        },
+                        "→ ${dep.destination ?: board.direction.withoutCity()}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            val next = board.upcoming.firstOrNull()
-            if (next != null) {
-                Column(horizontalAlignment = Alignment.End) {
-                    WaitPill(next, emphasized = true)
-                    next.destination?.let {
-                        Text(
-                            "→ $it",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                }
-            } else {
-                Text("—", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        }
+        else -> FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            upcoming.forEachIndexed { i, dep -> WaitPill(dep, emphasized = i == 0) }
         }
     }
 }
+
+/** Passages shown when a board mixes terminuses (one row each). */
+private const val MIXED_ROWS = 2
 
 @Composable
 private fun InfoSegment(icon: ImageVector?, text: String, isError: Boolean = false) {
