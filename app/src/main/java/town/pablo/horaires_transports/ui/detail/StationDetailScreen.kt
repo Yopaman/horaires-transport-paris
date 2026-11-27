@@ -53,13 +53,14 @@ import town.pablo.horaires_transports.ui.format.hhmm
 fun StationDetailScreen(
     stationId: String,
     stationName: String,
+    stopKey: String?,
     onBack: () -> Unit,
     viewModel: StationDetailViewModel = viewModel(
-        factory = StationDetailViewModel.factory(stationId, stationName),
+        factory = StationDetailViewModel.factory(stationId, stationName, stopKey),
     ),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()
+    val favoriteIds by viewModel.favoriteIdsByBoard.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -97,12 +98,11 @@ fun StationDetailScreen(
                 ) {
                     itemsIndexed(
                         board.directions,
-                        key = { index, it -> "$index|${it.line.key}|${it.direction}" },
+                        key = { index, it -> "$index|${it.favKey}" },
                     ) { _, item ->
-                        val key = "${item.line.key}|${item.direction}"
                         DirectionCard(
                             board = item,
-                            isFavorite = key in favoriteKeys,
+                            isFavorite = item.favKey in favoriteIds,
                             onToggleFavorite = { viewModel.toggleFavorite(item) },
                         )
                     }
@@ -128,6 +128,13 @@ private fun DirectionCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    board.stopName?.let { stop ->
+                        Text(
+                            text = stringResource(R.string.stop_name, stop),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     val first = board.firstOfDay
                     val last = board.lastOfDay
                     if (first != null || last != null) {

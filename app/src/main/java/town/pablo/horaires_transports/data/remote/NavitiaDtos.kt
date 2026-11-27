@@ -62,6 +62,13 @@ data class StopSchedulesResponse(
     val terminus: List<NavitiaTerminus> = emptyList(),
     // Headsign overrides ("Tournan") referenced by a passage's "notes" link.
     val notes: List<NavitiaNote> = emptyList(),
+    val pagination: NavitiaPagination = NavitiaPagination(),
+)
+
+@Serializable
+data class NavitiaPagination(
+    @SerialName("total_result") val totalResult: Int = 0,
+    @SerialName("items_on_page") val itemsOnPage: Int = 0,
 )
 
 @Serializable
@@ -71,6 +78,43 @@ data class StopSchedule(
     @SerialName("additional_informations") val additionalInformations: String? = null,
     // Carries the line link ("line:IDFM:C01145") used to match SIRI realtime.
     val links: List<NavitiaLink> = emptyList(),
+    // The physical stop (quay) served. A stop_area can hold several distinct bus stops, e.g.
+    // "Val de Fontenay RER" and "Val de Fontenay - Louison Bobet" for the same 116 direction.
+    @SerialName("stop_point") val stopPoint: NavitiaStopPointRef = NavitiaStopPointRef(),
+)
+
+@Serializable
+data class NavitiaStopPointRef(
+    val id: String = "",
+    val name: String = "",
+    val label: String = "",
+    // Includes "netex_monomodal_stopplace": the physical stop the quay belongs to. More reliable
+    // than the name: at Gare de Lyon the 63's quay is named "Gare de Lyon" but belongs to the
+    // "Gare de Lyon - Maison de la RATP" stop place.
+    val codes: List<NavitiaCode> = emptyList(),
+    @SerialName("stop_area") val stopArea: NavitiaStopArea? = null,
+    @SerialName("administrative_regions") val administrativeRegions: List<AdminRegion> = emptyList(),
+)
+
+@Serializable
+data class NavitiaCode(
+    val type: String = "",
+    val value: String = "",
+)
+
+/* ---- /pt_objects (stop point search) ---- */
+
+@Serializable
+data class PtObjectsResponse(
+    @SerialName("pt_objects") val ptObjects: List<NavitiaPtObject> = emptyList(),
+)
+
+@Serializable
+data class NavitiaPtObject(
+    val id: String = "",
+    val name: String = "",
+    @SerialName("embedded_type") val embeddedType: String = "",
+    @SerialName("stop_point") val stopPoint: NavitiaStopPointRef? = null,
 )
 
 @Serializable

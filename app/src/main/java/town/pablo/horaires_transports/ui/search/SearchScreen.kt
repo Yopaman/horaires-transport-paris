@@ -49,7 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
-    onOpenStation: (id: String, name: String) -> Unit,
+    onOpenStation: (id: String, name: String, stopKey: String?) -> Unit,
     viewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -105,8 +105,9 @@ fun SearchScreen(
                     Text(stringResource(R.string.search_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(state.results, key = { it.id }) { station ->
-                        StationResultRow(station) { onOpenStation(station.id, station.name) }
+                    // A station and one of its stops share the stop_area id: key on both.
+                    items(state.results, key = { "${it.id}|${it.stopKey.orEmpty()}" }) { station ->
+                        StationResultRow(station) { onOpenStation(station.id, station.name, station.stopKey) }
                         HorizontalDivider()
                     }
                 }

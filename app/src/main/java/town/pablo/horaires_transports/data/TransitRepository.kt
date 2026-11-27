@@ -1,10 +1,15 @@
 package town.pablo.horaires_transports.data
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import retrofit2.HttpException
 import town.pablo.horaires_transports.data.remote.DisplayInformations
 import town.pablo.horaires_transports.data.remote.NavitiaDateTime
 import town.pablo.horaires_transports.data.remote.NavitiaPlace
 import town.pablo.horaires_transports.data.remote.NavitiaService
+import town.pablo.horaires_transports.data.remote.NavitiaStopPointRef
+import town.pablo.horaires_transports.data.remote.StopSchedulesResponse
 import town.pablo.horaires_transports.data.remote.SiriResponse
 import town.pablo.horaires_transports.data.remote.SiriService
 import town.pablo.horaires_transports.data.remote.StopSchedule
@@ -18,6 +23,7 @@ import town.pablo.horaires_transports.domain.StationBoard
 import town.pablo.horaires_transports.domain.TransportMode
 import town.pablo.horaires_transports.domain.defaultColorFor
 import town.pablo.horaires_transports.domain.parseArgb
+import town.pablo.horaires_transports.domain.stopKeyOf
 import town.pablo.horaires_transports.domain.transportModeOf
 import java.text.Normalizer
 import java.time.Duration
@@ -34,12 +40,21 @@ class TransitRepository(
     private val clock: () -> ZonedDateTime = { ZonedDateTime.now(ZoneId.of(PARIS_ZONE)) },
 ) {
 
-    suspend fun searchStations(query: String): List<Station> {
-        if (query.isBlank()) return emptyList()
-        return navitia.places(query = query.trim())
-            .places
-            .mapNotNull { it.toStation() }
-            .distinctBy { it.id }
+    /**
+     * Stations (stop_areas) from `places`, plus individual stops found by `pt_objects` whose name
+     * differs from their station's (e.g. "Gare de Lyon - Maison de la RATP"): `places` doesn't
+     * index those. A stop hit opens its station filtered to that stop.
+     */
+    suspend fun searchStations(query: String): List<Station> = coroutineScope {
+        val q = query.trim()
+        if (q.isEmpty()) return@coroutineScope emptyList()
+        val areas = async { navitia.places(query = q).places.mapNotNull { it.toStation() } }
+        val stops = async {
+            // Optional extra: a failure here must not break the main search.
+            runCatching { navitia.stopPointObjects(query = q).ptObjects }.getOrDefault(emptyList())
+                .mapNotNull { it.stopPoint?.toStopStation() }
+        }
+        mergeSearchResults(q, areas.await(), stops.await())
     }
 
     /**
@@ -57,27 +72,22 @@ class TransitRepository(
         )
 
     /** Live board (realtime next passages) enriched with each direction's first/last of day. */
-    suspend fun getStationBoard(stationId: String): StationBoard {
+    suspend fun getStationBoard(stationId: String): StationBoard = coroutineScope {
         val now = clock()
-        val live = navitia.stopSchedules(
-            stopAreaId = stationId,
-            fromDatetime = now.toLocalDateTime().format(NAVITIA_DATETIME),
-            duration = LIVE_WINDOW_SECONDS,
-            dataFreshness = "realtime",
-            itemsPerSchedule = MAX_PER_DIRECTION + 4,
-            count = SCHEDULES_COUNT,
-        )
-        val serviceStart = serviceDayStart(now)
-        val theoretical = navitia.stopSchedules(
-            stopAreaId = stationId,
-            fromDatetime = serviceStart.toLocalDateTime().format(NAVITIA_DATETIME),
-            duration = SERVICE_DAY_SECONDS,
-            dataFreshness = "base_schedule",
-            itemsPerSchedule = THEORETICAL_ITEMS,
-            count = SCHEDULES_COUNT,
-        )
+        val liveAsync = async { liveSchedules(stationId, now) }
+        val theoreticalAsync = async {
+            allStopSchedules(
+                stationId = stationId,
+                from = serviceDayStart(now),
+                duration = SERVICE_DAY_SECONDS,
+                dataFreshness = "base_schedule",
+                itemsPerSchedule = THEORETICAL_ITEMS,
+            )
+        }
+        val live = liveAsync.await()
+        val theoretical = theoreticalAsync.await()
         val siriByLine = fetchSiri(stationId, now.toLocalDateTime())
-        return buildStationBoard(
+        buildStationBoard(
             stationId = stationId,
             now = now.toLocalDateTime(),
             live = live.stopSchedules,
@@ -88,20 +98,56 @@ class TransitRepository(
         )
     }
 
+    private suspend fun liveSchedules(stationId: String, now: ZonedDateTime): StopSchedulesResponse =
+        allStopSchedules(
+            stationId = stationId,
+            from = now,
+            duration = LIVE_WINDOW_SECONDS,
+            dataFreshness = "realtime",
+            itemsPerSchedule = MAX_PER_DIRECTION + 4,
+        )
+
+    /**
+     * All pages of a station's stop_schedules (merged). Navitia returns at most 100 per page and
+     * big hubs have more (Gare de Lyon: 155) — reading only the first page hid lines like the 63.
+     */
+    private suspend fun allStopSchedules(
+        stationId: String,
+        from: ZonedDateTime,
+        duration: Int,
+        dataFreshness: String,
+        itemsPerSchedule: Int,
+    ): StopSchedulesResponse {
+        suspend fun page(n: Int) = navitia.stopSchedules(
+            stopAreaId = stationId,
+            fromDatetime = from.toLocalDateTime().format(NAVITIA_DATETIME),
+            duration = duration,
+            dataFreshness = dataFreshness,
+            itemsPerSchedule = itemsPerSchedule,
+            count = SCHEDULES_COUNT,
+            startPage = n,
+        )
+        val first = page(0)
+        val total = first.pagination.totalResult
+        val pageCount = if (total <= SCHEDULES_COUNT) 1 else minOf((total + SCHEDULES_COUNT - 1) / SCHEDULES_COUNT, MAX_PAGES)
+        if (pageCount == 1) return first
+        val rest = coroutineScope { (1 until pageCount).map { n -> async { page(n) } }.awaitAll() }
+        val pages = listOf(first) + rest
+        return StopSchedulesResponse(
+            stopSchedules = pages.flatMap { it.stopSchedules },
+            terminus = pages.flatMap { it.terminus }.distinctBy { it.id },
+            notes = pages.flatMap { it.notes }.distinctBy { it.id },
+            pagination = first.pagination,
+        )
+    }
+
     /**
      * Lightweight board for the widget: realtime passages only, skipping the heavy theoretical day
      * query (first/last aren't shown on the widget) so it stays fast and reliable to refresh.
      */
     suspend fun getWidgetBoard(stationId: String): List<DirectionBoard> {
         val now = clock()
-        val live = navitia.stopSchedules(
-            stopAreaId = stationId,
-            fromDatetime = now.toLocalDateTime().format(NAVITIA_DATETIME),
-            duration = LIVE_WINDOW_SECONDS,
-            dataFreshness = "realtime",
-            itemsPerSchedule = MAX_PER_DIRECTION + 4,
-            count = SCHEDULES_COUNT,
-        )
+        val live = liveSchedules(stationId, now)
         val siriByLine = fetchSiri(stationId, now.toLocalDateTime())
         return buildStationBoard(
             stationId = stationId,
@@ -127,8 +173,11 @@ class TransitRepository(
         const val THEORETICAL_ITEMS = 400
         const val MAX_PER_DIRECTION = 4
 
-        /** Max route schedules per station (Navitia caps at 100; default is only 10). */
+        /** Route schedules per page (Navitia caps at 100; default is only 10). */
         const val SCHEDULES_COUNT = 100
+
+        /** Safety cap on stop_schedules pages per station (the biggest hubs need 2). */
+        const val MAX_PAGES = 5
 
         fun serviceDayStart(now: ZonedDateTime): ZonedDateTime {
             val date = if (now.hour < SERVICE_DAY_START_HOUR) now.toLocalDate().minusDays(1) else now.toLocalDate()
@@ -144,19 +193,48 @@ internal data class SiriDeparture(
     val lineCode: String,     // Navitia-style C-code, e.g. "C01145"
     val destination: String,  // headsign, e.g. "Nogent-le-Perreux <RER>"
     val time: LocalDateTime,  // in Europe/Paris local time
+    val quayId: String? = null, // numeric quay ("21175") from MonitoringRef, null if not a quay
 )
+
+enum class ApiKeyCheck { Valid, Invalid }
 
 /** Modes for which Navitia has no realtime data and we rely on SIRI instead. */
 private val SIRI_MODES = setOf(TransportMode.BUS, TransportMode.NIGHT_BUS)
 
 /**
+ * Bus boards are split per physical stop (one stop_area can hold several distinct bus stops served
+ * by the same line+direction, ~2 min apart, e.g. the 116 at Val de Fontenay); rail platforms of a
+ * line+direction are merged.
+ */
+private fun StopSchedule.stopGroupKey(line: LineRef): String =
+    if (line.mode in SIRI_MODES) stopPoint.stopPlaceKey() else ""
+
+/**
+ * The physical stop a quay belongs to: its IDFM monomodal stop place, else its normalised name.
+ * Names alone are unreliable (the 63's quay at Gare de Lyon is named "Gare de Lyon" but belongs to
+ * the "Gare de Lyon - Maison de la RATP" stop place).
+ */
+internal fun NavitiaStopPointRef.stopPlaceKey(): String =
+    codes.firstOrNull { it.type == "netex_monomodal_stopplace" && it.value.isNotBlank() }?.value
+        ?: "name:${stopKeyOf(name)}"
+
+/** Display name of each stop place: its most specific (longest) quay name. */
+private fun stopPlaceNames(schedules: List<StopSchedule>): Map<String, String> =
+    schedules.map { it.stopPoint }
+        .filter { it.name.isNotBlank() }
+        .groupBy { it.stopPlaceKey() }
+        .mapValues { (_, points) -> points.maxBy { it.name.length }.name }
+
+/** "stop_point:IDFM:21175" -> "21175". */
+private fun quayIdOf(stopPointId: String): String? =
+    stopPointId.substringAfterLast(':').takeIf { it.isNotBlank() }
+
+/**
  * Build the station board from Navitia stop_schedules responses.
  * [live] are realtime schedules; [theoretical] cover the whole service day and are used only to
- * derive first/last per (line, direction). [terminusNames]/[noteValues] resolve each passage's
- * terminus. [siriByLine] provides realtime passages for bus lines (Navitia has none).
+ * derive first/last per (line, direction, stop). [terminusNames]/[noteValues] resolve each
+ * passage's terminus. [siriByLine] provides realtime passages for bus lines (Navitia has none).
  */
-enum class ApiKeyCheck { Valid, Invalid }
-
 internal fun buildStationBoard(
     stationId: String,
     now: LocalDateTime,
@@ -166,13 +244,13 @@ internal fun buildStationBoard(
     noteValues: Map<String, String> = emptyMap(),
     siriByLine: Map<String, List<SiriDeparture>> = emptyMap(),
 ): StationBoard {
-    // (lineKey, direction) -> first/last time of the service day.
-    val bounds: Map<Pair<String, String>, Pair<LocalTime, LocalTime>> = buildMap {
+    // (lineKey, direction, stopKey) -> first/last time of the service day.
+    val bounds: Map<Triple<String, String, String>, Pair<LocalTime, LocalTime>> = buildMap {
         for (schedule in theoretical) {
             val line = schedule.displayInformations.toLineRef()
             val times = schedule.dateTimes.mapNotNull { parseNavitiaTime(it.baseDateTime.ifBlank { it.dateTime }) }
             if (times.isEmpty()) continue
-            val key = line.key to schedule.displayInformations.direction
+            val key = Triple(line.key, schedule.displayInformations.direction, schedule.stopGroupKey(line))
             val first = times.min().toLocalTime()
             val last = times.max().toLocalTime()
             val existing = get(key)
@@ -198,10 +276,16 @@ internal fun buildStationBoard(
         return null
     }
 
+    val stopNames = stopPlaceNames(live + theoretical)
+
     // A stop_area can expose the same line+direction through several stop points, yielding
-    // duplicate stop_schedules entries. Group by (line, direction) and merge their passages.
+    // several stop_schedules entries. Group by (line, direction, physical stop) and merge their
+    // passages: rail platforms merge, distinct bus stops stay separate.
     val directions = live
-        .groupBy { it.displayInformations.toLineRef().key to it.displayInformations.direction }
+        .groupBy {
+            val line = it.displayInformations.toLineRef()
+            Triple(line.key, it.displayInformations.direction, it.stopGroupKey(line))
+        }
         .mapNotNull { (key, schedules) ->
             val info = schedules.first().displayInformations
             val line = info.toLineRef()
@@ -229,20 +313,37 @@ internal fun buildStationBoard(
                 .take(TransitRepository.MAX_PER_DIRECTION)
 
             if (upcoming.isEmpty() && first == null && last == null) null
-            else DirectionBoard(line, direction, upcoming, first, last)
+            else DirectionBoard(
+                line = line,
+                direction = direction,
+                upcoming = upcoming,
+                firstOfDay = first,
+                lastOfDay = last,
+                stopKey = key.third,
+                stopName = stopNames[key.third]?.takeIf { key.third.isNotEmpty() },
+                quayIds = schedules.mapNotNull { quayIdOf(it.stopPoint.id) }.toSet(),
+            )
+        }
+        .let { boards ->
+            // Only label boards with their stop when the station actually has several bus stops.
+            val busStops = boards.mapNotNull { it.stopKey.ifEmpty { null } }.distinct()
+            if (busStops.size > 1) boards else boards.map { it.copy(stopName = null) }
         }
 
     val withRealtime = applySiriRealtime(directions, lineCodeByKey, siriByLine, now)
         .map { it.withCleanDestinations() }
-        .sortedWith(compareBy({ it.line.mode.sortRank }, { naturalLineKey(it.line.code) }, { it.direction }))
+        .sortedWith(
+            compareBy({ it.line.mode.sortRank }, { naturalLineKey(it.line.code) }, { it.direction }, { it.stopKey }),
+        )
 
     return StationBoard(stationId, withRealtime, now)
 }
 
 /**
- * Replace the (theoretical) passages of bus boards with SIRI realtime ones. Each SIRI passage is
- * assigned to the board of the same line whose direction best matches its headsign; boards with no
- * SIRI match keep their Navitia data.
+ * Replace the (theoretical) passages of bus boards with SIRI realtime ones. Each SIRI passage goes
+ * to a board of the same line: first narrowed to the boards serving its quay (so a bus isn't shown
+ * at both stops of a station), then the one whose direction best matches its headsign. Boards with
+ * no SIRI match keep their Navitia data.
  */
 internal fun applySiriRealtime(
     directions: List<DirectionBoard>,
@@ -262,8 +363,14 @@ internal fun applySiriRealtime(
         val visits = siriByLine[lineCode] ?: continue
         for (visit in visits) {
             val visitTokens = destinationTokens(visit.destination)
-            val best = boards.maxByOrNull { board -> board.matchScore(visitTokens) } ?: continue
-            if (best.matchScore(visitTokens) <= 0) continue
+            val atQuay = visit.quayId?.let { q -> boards.filter { q in it.quayIds } }.orEmpty()
+            val best = if (atQuay.size == 1) {
+                atQuay.single() // a quay serving one direction of the line: no guessing needed
+            } else {
+                val candidates = atQuay.ifEmpty { boards }
+                candidates.maxByOrNull { board -> board.matchScore(visitTokens) }
+                    ?.takeIf { it.matchScore(visitTokens) > 0 }
+            } ?: continue
             assigned.getOrPut(best) { mutableListOf() }.add(visit)
         }
     }
@@ -333,7 +440,9 @@ internal fun parseSiri(response: SiriResponse, now: LocalDateTime): Map<String, 
         val time = parseSiriTime(iso) ?: continue
         val destination = (vj.destinationName.firstOrNull()?.value
             ?: call.destinationDisplay.firstOrNull()?.value ?: "").trim()
-        out.getOrPut(lineCode) { mutableListOf() }.add(SiriDeparture(lineCode, destination, time))
+        val quayId = visit.monitoringRef.value.takeIf { it.startsWith("STIF:StopPoint:Q:") }
+            ?.removePrefix("STIF:StopPoint:Q:")?.removeSuffix(":")?.ifBlank { null }
+        out.getOrPut(lineCode) { mutableListOf() }.add(SiriDeparture(lineCode, destination, time, quayId))
     }
     return out
 }
@@ -367,6 +476,35 @@ internal fun DisplayInformations.toLineRef(): LineRef {
         textColor = textColor,
         mode = mode,
     )
+}
+
+/**
+ * A search hit on one stop point, as its station filtered to that stop. Null when the stop is just
+ * named like its station (the station result already covers it).
+ */
+internal fun NavitiaStopPointRef.toStopStation(): Station? {
+    val area = stopArea ?: return null
+    if (area.id.isBlank() || name.isBlank() || stopKeyOf(name) == stopKeyOf(area.name)) return null
+    return Station(
+        id = area.id,
+        name = name,
+        city = cityFromLabel(label) ?: administrativeRegions.firstOrNull { it.level == 8 }?.name,
+        modes = listOf(TransportMode.BUS),
+        stopKey = stopPlaceKey(),
+    )
+}
+
+/**
+ * Stations first, then individual stop hits (one per stop place). A stop whose name contains the
+ * whole query (searching "maison de la ratp") is listed before the stations, since `places` then
+ * only returns loose matches.
+ */
+internal fun mergeSearchResults(query: String, areas: List<Station>, stops: List<Station>): List<Station> {
+    val stations = areas.distinctBy { it.id }
+    val stopHits = stops.distinctBy { it.id to it.stopKey }
+    val q = stopKeyOf(query)
+    val (exact, loose) = stopHits.partition { q.isNotEmpty() && q in stopKeyOf(it.name) }
+    return exact + stations + loose
 }
 
 internal fun NavitiaPlace.toStation(): Station? {

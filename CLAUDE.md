@@ -14,19 +14,23 @@ Package: `town.pablo.horaires_transports`. Single `:app` module. Jetpack Compose
 
 ## Build & test
 
-No `java` is on PATH in this environment. Use the nix JDK 21:
+No `java` or Android SDK is installed globally. Use the **nix flake** dev shells (JDK 21 + Android
+SDK from nixpkgs `androidenv`; the shell sets `ANDROID_HOME` and points AGP at the nix `aapt2`,
+since the Maven one won't run on NixOS):
 
 ```bash
-export JAVA_HOME=/nix/store/74icc1j3bvsjqs51mih1qh9gafawpdq2-openjdk-21.0.13.0.2+1
-export PATH="$JAVA_HOME/bin:$PATH"
-export GRADLE_OPTS="-Dorg.gradle.daemon=false"
-./gradlew :app:testDebugUnitTest    # unit tests
-./gradlew :app:assembleDebug        # debug APK -> app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:installDebug         # install to a connected device (adb)
+nix develop --command ./gradlew :app:testDebugUnitTest   # unit tests
+nix develop --command ./gradlew :app:assembleDebug       # debug APK -> app/build/outputs/apk/debug/
+nix develop .#emulator                                   # same + emulator & android-37.0 x86_64 image
 ```
 
-Gradle 9.5.0 · AGP 9.3.1 · compileSdk 37 (AGP auto-provisions the platform) · minSdk 24 ·
-targetSdk 36. Android SDK at `/home/pablo/Android/Sdk`.
+The SDK is read-only in the nix store, so AGP can't auto-download platforms/build-tools: when
+bumping `compileSdk` or build-tools, update `platformVersions`/`buildToolsVersions` in `flake.nix`.
+Headless emulator (KVM available): `avdmanager create avd -n test -k
+"system-images;android-37.0;google_apis;x86_64"` then `emulator -avd test -no-window -gpu
+swiftshader_indirect` (set `ANDROID_AVD_HOME`/`ANDROID_USER_HOME` to a writable dir).
+
+Gradle 9.5.0 · AGP 9.3.1 · compileSdk 37 · minSdk 24 · targetSdk 36.
 
 ### AGP 9 built-in Kotlin (important)
 
@@ -69,13 +73,23 @@ Non-obvious behaviour verified against the live API:
   `links` `rel=terminus` (→ response `terminus[]` id→name) plus `type=notes` (→ `notes[]` headsign
   override). We show the destination per departure **only when a board mixes terminuses**.
 - **`stop_schedules` default `count=10`** returns only buses at multi-mode hubs — always pass
-  `count=100` (the max) so metro/RER/tram appear.
-- **Search limitation**: Navitia autocomplete does not index bus **quays (stop_points)** as
-  searchable stations; reach them via the parent stop_area.
+  `count=100` (the max) **and page** with `start_page`: Gare de Lyon has 155 schedules, and the
+  63/24/87/91 are only on page 2 (`allStopSchedules` merges all pages).
+- **Several bus stops per stop_area**: one line+direction can stop at two physical stops of a
+  station ~2 min apart (116 at Val de Fontenay: "RER" and "Louison Bobet"). Merging them doubled
+  every bus, so bus boards are split per stop **place** (`netex_monomodal_stopplace` code on the
+  stop_point), not per name — names lie (the 63's quay "Gare de Lyon" belongs to the "Gare de Lyon -
+  Maison de la RATP" stop place). Rail platforms stay merged. SIRI passages are placed by quay
+  (`MonitoringRef` `STIF:StopPoint:Q:{n}:` ↔ `stop_point:IDFM:{n}`) before destination matching.
+  Favourites key on line|direction|stopKey; pre-v3 rows (empty stopKey) fall back in
+  `FavoritesRepository.matchBoards`.
+- **Search**: `places` doesn't index individual stops (stop_points); `pt_objects?type[]=stop_point`
+  does. Stop hits open the parent stop_area filtered to that stop place (`stop` nav argument).
 
 The pure mapping (`buildStationBoard`, SIRI parsing, terminus resolution, fuzzy matching) lives in
 `data/TransitRepository.kt` and is unit-tested with no Android deps
-(`app/src/test/.../data/`). Add tests there when changing board logic.
+(`app/src/test/.../data/`). Add tests there when changing board logic. `LiveApiTest` hits the real
+API and is skipped unless `PRIM_API_KEY` is set in the environment (never commit a key).
 
 ## Layout
 
@@ -86,13 +100,16 @@ data/          TransitRepository (board building), FavoritesRepository
 domain/        Models (Station, LineRef, Departure, DirectionBoard, StationBoard), Modes helpers
 di/            AppContainer — manual DI held by HorairesApp
 ui/            Compose screens (setup, home, search, detail) + ViewModels, theme, components, format
-widget/        Glance FavoritesWidget (refreshes only on the ↻ button, never automatically)
+widget/        Glance FavoritesWidget + WidgetRefreshWorker (fetch runs in WorkManager, never on a timer)
 ```
 
 ## Conventions
 
 - Favourites are **per line+direction**, not per station; only favourited lines show on Home/widget.
-- The widget must **never auto-refresh** — only the in-widget ↻ button (`updatePeriodMillis=0`).
+- The widget must **never auto-refresh** on a timer (`updatePeriodMillis=0`). It fetches on ↻, on
+  favourites/API-key change, and on session start without a <60 s snapshot. Fetching goes through
+  `WidgetRefreshWorker` (network-constrained WorkManager job), **not** the click's broadcast
+  receiver, where OEM battery savers often block network. Data lives in Glance state, not locals.
 - Match surrounding style: 4-space indent, trailing commas, `runCatching` for network calls with a
   `Log.e("Horaires", …)` on failure.
 - UI strings are French and go through `strings.xml` (`stringResource(R.string.…)`).

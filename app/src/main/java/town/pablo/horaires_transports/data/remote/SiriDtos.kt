@@ -30,6 +30,8 @@ data class SiriStopMonitoringDelivery(
 
 @Serializable
 data class SiriMonitoredStopVisit(
+    // The quay of this passage, e.g. "STIF:StopPoint:Q:21175:" (↔ Navitia "stop_point:IDFM:21175").
+    @SerialName("MonitoringRef") val monitoringRef: SiriValue = SiriValue(),
     @SerialName("MonitoredVehicleJourney") val vehicleJourney: SiriVehicleJourney = SiriVehicleJourney(),
 )
 

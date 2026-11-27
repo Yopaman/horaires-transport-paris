@@ -11,12 +11,17 @@ enum class TransportMode {
     val sortRank: Int get() = ordinal
 }
 
-/** A searchable stop (Navitia stop_area). [id] looks like "stop_area:IDFM:71517". */
+/**
+ * A searchable stop. [id] is always a Navitia stop_area ("stop_area:IDFM:71517"). A search hit on
+ * one physical stop inside it (e.g. "Gare de Lyon - Maison de la RATP") carries that stop's
+ * [stopKey], so the board is filtered to it.
+ */
 data class Station(
     val id: String,
     val name: String,
     val city: String? = null,
     val modes: List<TransportMode> = emptyList(),
+    val stopKey: String? = null,
 )
 
 /** A transit line as presented on a board (colours come straight from the API). */
@@ -48,7 +53,28 @@ data class DirectionBoard(
     val upcoming: List<Departure>,
     val firstOfDay: LocalTime? = null,
     val lastOfDay: LocalTime? = null,
-)
+    /**
+     * Buses only: the physical stop this board departs from — its IDFM stop place
+     * ("monomodalStopPlace:473219"), or "name:<normalised name>" when the data has none. "" for
+     * rail, whose platforms are merged. Part of the favourite key.
+     */
+    val stopKey: String = "",
+    /** Stop name to display, set only when the station has several bus stops. */
+    val stopName: String? = null,
+    /** Numeric quay ids ("21175") of this board's stop points, to place SIRI passages. */
+    val quayIds: Set<String> = emptySet(),
+) {
+    /** Identity used for favourites: line + direction + physical stop. */
+    val favKey: String get() = "${line.key}|$direction|$stopKey"
+}
+
+/** Normalised stop name: lowercase, no accents, punctuation folded to spaces. */
+fun stopKeyOf(name: String): String =
+    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .lowercase()
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
 
 /** Everything shown on the station detail screen. */
 data class StationBoard(

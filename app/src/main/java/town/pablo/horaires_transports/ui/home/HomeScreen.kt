@@ -169,12 +169,21 @@ private fun CompactDirectionRow(board: DirectionBoard) {
             val waits = board.upcoming.joinToString(" · ") {
                 if (it.waitMinutes <= 0) nowLabel else "${it.waitMinutes}"
             }
-            Text(
-                text = board.direction.ifBlank { board.line.name },
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = board.direction.ifBlank { board.line.name },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                )
+                board.stopName?.let { stop ->
+                    Text(
+                        text = stringResource(R.string.stop_name, stop),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
                 text = if (waits.isBlank()) "—" else "$waits $minLabel",
                 style = MaterialTheme.typography.bodyMedium,

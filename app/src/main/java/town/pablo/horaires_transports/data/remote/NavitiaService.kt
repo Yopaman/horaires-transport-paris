@@ -37,10 +37,26 @@ interface NavitiaService {
         @Query("data_freshness") dataFreshness: String,
         @Query("items_per_schedule") itemsPerSchedule: Int,
         // Number of route schedules returned. Navitia defaults to 10, which at a multi-mode hub
-        // returns only the buses (they sort first) and hides metro/RER/tram. 100 is the max.
+        // returns only the buses (they sort first) and hides metro/RER/tram. 100 is the max per
+        // page: big hubs have more (Gare de Lyon: 155), so callers must page with [startPage].
         @Query("count") count: Int,
+        @Query("start_page") startPage: Int = 0,
         @Query("disable_geojson") disableGeojson: Boolean = true,
     ): StopSchedulesResponse
+
+    /**
+     * Search individual stop points (quays) by name. `places` only indexes stop_areas, so a stop
+     * like "Gare de Lyon - Maison de la RATP" (a stop point of stop_area "Gare de Lyon") is only
+     * found here.
+     */
+    @GET("pt_objects")
+    suspend fun stopPointObjects(
+        @Query("q") query: String,
+        @Query("type[]") type: String = "stop_point",
+        @Query("count") count: Int = 10,
+        @Query("depth") depth: Int = 2,
+        @Query("disable_geojson") disableGeojson: Boolean = true,
+    ): PtObjectsResponse
 
     companion object {
         const val BASE_URL = "https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/"

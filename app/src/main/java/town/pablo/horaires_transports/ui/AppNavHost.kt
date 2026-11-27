@@ -23,12 +23,14 @@ object Routes {
     /** First-launch key entry (no back) and later key change from Home (with back). */
     const val API_KEY_SETUP = "api_key_setup"
     const val API_KEY_EDIT = "api_key_edit"
-    const val STATION = "station/{id}?name={name}"
+    const val STATION = "station/{id}?name={name}&stop={stop}"
 
-    fun station(id: String, name: String): String =
-        "station/${Uri.encode(id)}?name=${Uri.encode(name)}"
+    /** [stopKey] restricts the board to one bus stop of the station (search hit on that stop). */
+    fun station(id: String, name: String, stopKey: String? = null): String =
+        "station/${Uri.encode(id)}?name=${Uri.encode(name)}" +
+            (stopKey?.let { "&stop=${Uri.encode(it)}" } ?: "")
 
-    const val STATION_DEEPLINK = "horaires://station/{id}?name={name}"
+    const val STATION_DEEPLINK = "horaires://station/{id}?name={name}&stop={stop}"
 }
 
 @Composable
@@ -67,7 +69,7 @@ fun AppNavHost() {
         composable(Routes.SEARCH) {
             SearchScreen(
                 onBack = { navController.popBackStack() },
-                onOpenStation = { id, name -> navController.navigate(Routes.station(id, name)) },
+                onOpenStation = { id, name, stop -> navController.navigate(Routes.station(id, name, stop)) },
             )
         }
         composable(
@@ -75,14 +77,17 @@ fun AppNavHost() {
             arguments = listOf(
                 navArgument("id") { type = NavType.StringType },
                 navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                navArgument("stop") { type = NavType.StringType; nullable = true; defaultValue = null },
             ),
             deepLinks = listOf(navDeepLink { uriPattern = Routes.STATION_DEEPLINK }),
         ) { entry ->
             val id = Uri.decode(entry.arguments?.getString("id").orEmpty())
             val name = Uri.decode(entry.arguments?.getString("name").orEmpty())
+            val stop = entry.arguments?.getString("stop")?.let(Uri::decode)?.ifBlank { null }
             StationDetailScreen(
                 stationId = id,
                 stationName = name,
+                stopKey = stop,
                 onBack = {
                     if (!navController.popBackStack()) {
                         navController.navigate(Routes.HOME) {

@@ -4,8 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -47,13 +54,12 @@ import androidx.glance.unit.ColorProvider
 import town.pablo.horaires_transports.MainActivity
 import town.pablo.horaires_transports.appContainer
 import town.pablo.horaires_transports.data.FavoritesRepository
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import retrofit2.HttpException
+import java.io.IOException
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -65,6 +71,10 @@ import java.time.format.DateTimeFormatter
  * The fetched snapshot is kept in the widget's Glance state (not in local variables of
  * [provideGlance]): while a Glance session is alive, `update()` only recomposes and never re-runs
  * [provideGlance], so data captured there would never be refreshed.
+ *
+ * Fetching always happens in [WidgetRefreshWorker], never in the ↻ click's broadcast receiver:
+ * battery optimisation often blocks network for background receivers, while a WorkManager job
+ * with a network constraint gets it. One worker run serves every widget instance.
  */
 class FavoritesWidget : GlanceAppWidget() {
 
@@ -75,55 +85,69 @@ class FavoritesWidget : GlanceAppWidget() {
         val snapshot = prefs.snapshot()
         val fresh = snapshot != null &&
             System.currentTimeMillis() - snapshot.fetchedAt < FRESH_SNAPSHOT_MILLIS
-        // Initial load (or restart after the session died): fetch before the first composition so
-        // the widget never shows only dashes. Skipped when a refresh has just written a snapshot.
-        if (!fresh) storeSnapshot(context, id, loadSnapshot(context, previous = snapshot))
+        // Initial load (or restart after the session died): ask for data unless a refresh just
+        // wrote some or is already running.
+        if (!fresh && !prefs.isLoading()) {
+            updateAppWidgetState(context, id) { it[LOADING_SINCE_KEY] = System.currentTimeMillis() }
+            WidgetRefreshWorker.enqueue(context)
+        }
 
         provideContent {
             val state = currentState<Preferences>()
             GlanceTheme {
-                WidgetContent(
-                    snapshot = state.snapshot(),
-                    loading = state[LOADING_KEY] == true,
-                )
+                WidgetContent(snapshot = state.snapshot(), loading = state.isLoading())
             }
         }
     }
 
     companion object {
         private val SNAPSHOT_KEY = stringPreferencesKey("snapshot")
-        private val LOADING_KEY = booleanPreferencesKey("loading")
+        private val LOADING_SINCE_KEY = longPreferencesKey("loading_since")
         private const val FRESH_SNAPSHOT_MILLIS = 60_000L
+
+        /** A refresh older than this is assumed dead (process killed) and no longer shown. */
+        private const val LOADING_TIMEOUT_MILLIS = 2 * 60_000L
         private val json = Json { ignoreUnknownKeys = true }
 
         private fun Preferences.snapshot(): WidgetSnapshot? =
             this[SNAPSHOT_KEY]?.let { runCatching { json.decodeFromString<WidgetSnapshot>(it) }.getOrNull() }
 
-        /** Fetch fresh departures for one widget instance and redraw it. */
-        suspend fun refresh(context: Context, id: GlanceId) {
-            updateAppWidgetState(context, id) { it[LOADING_KEY] = true }
+        private fun Preferences.isLoading(): Boolean =
+            this[LOADING_SINCE_KEY]?.let { System.currentTimeMillis() - it < LOADING_TIMEOUT_MILLIS } == true
+
+        /** ↻ tapped: show the loading state right away, then fetch in the background. */
+        suspend fun requestRefresh(context: Context, id: GlanceId) {
+            updateAppWidgetState(context, id) { it[LOADING_SINCE_KEY] = System.currentTimeMillis() }
             FavoritesWidget().update(context, id)
-            val previous = getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, id).snapshot()
-            storeSnapshot(context, id, loadSnapshot(context, previous))
-            FavoritesWidget().update(context, id)
+            WidgetRefreshWorker.enqueue(context)
         }
 
-        /** Refresh every placed instance (e.g. after favourites changed). */
-        suspend fun refreshAll(context: Context) {
-            GlanceAppWidgetManager(context).getGlanceIds(FavoritesWidget::class.java)
-                .forEach { refresh(context, it) }
+        /** Refresh every placed instance (favourites or API key changed). */
+        fun refreshAll(context: Context) {
+            WidgetRefreshWorker.enqueue(context)
         }
 
-        private suspend fun storeSnapshot(context: Context, id: GlanceId, snapshot: WidgetSnapshot) {
-            updateAppWidgetState(context, id) {
-                it[SNAPSHOT_KEY] = json.encodeToString(snapshot)
-                it[LOADING_KEY] = false
+        /** Fetch once and write the result to every widget instance. Called by the worker. */
+        internal suspend fun fetchAndStoreAll(context: Context) {
+            val ids = GlanceAppWidgetManager(context).getGlanceIds(FavoritesWidget::class.java)
+            if (ids.isEmpty()) return
+            val previous = getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, ids.first())
+                .snapshot()
+            val encoded = json.encodeToString(loadSnapshot(context, previous))
+            ids.forEach { id ->
+                updateAppWidgetState(context, id) {
+                    it[SNAPSHOT_KEY] = encoded
+                    it.remove(LOADING_SINCE_KEY)
+                }
+                FavoritesWidget().update(context, id)
             }
         }
 
         /**
-         * Build the widget content from favourites + live boards. A station whose fetch fails keeps
-         * its previous departures rather than falling back to dashes.
+         * Build the widget content from favourites + live boards. Stations are fetched one after
+         * the other to stay clear of PRIM rate limits. A station whose fetch fails keeps its
+         * previous departures, flagged [WidgetStation.stale], and the error is reported in
+         * [WidgetSnapshot.error] so a failure is visible instead of looking like a non-refresh.
          */
         private suspend fun loadSnapshot(context: Context, previous: WidgetSnapshot?): WidgetSnapshot {
             val container = context.appContainer
@@ -131,65 +155,112 @@ class FavoritesWidget : GlanceAppWidget() {
                 .onFailure { Log.e("Horaires", "widget: loading favourites failed", it) }
                 .getOrDefault(emptyList())
             val previousLines = previous?.stations.orEmpty()
-                .flatMap { st -> st.lines.map { "${st.id}|${it.code}|${it.direction}" to it } }
+                .flatMap { st -> st.lines.map { "${st.id}|${it.code}|${it.direction}|${it.stopName}" to it } }
                 .toMap()
+            var error: String? = if (container.apiKeyConfigured) null else "clé API manquante"
 
-            val stations = coroutineScope {
-                favLines.groupBy { it.stationId }.map { (stationId, lines) ->
-                    async {
-                        val boards = if (container.apiKeyConfigured) {
-                            runCatching { container.transitRepository.getWidgetBoard(stationId) }
-                                .onFailure { Log.e("Horaires", "widget: getWidgetBoard failed for $stationId", it) }
-                                .getOrNull()
-                                ?.associateBy { FavoritesRepository.keyOf(it.line.key, it.direction) }
-                        } else emptyMap()
+            val stations = favLines.groupBy { it.stationId }.map { (stationId, lines) ->
+                val boards = if (container.apiKeyConfigured) {
+                    runCatching { container.transitRepository.getWidgetBoard(stationId) }
+                        .onFailure {
+                            Log.e("Horaires", "widget: getWidgetBoard failed for $stationId", it)
+                            error = it.shortReason()
+                        }
+                        .getOrNull()
+                        ?.let { FavoritesRepository.matchBoards(lines, it) }
+                } else null
 
-                        WidgetStation(
-                            id = stationId,
-                            name = lines.first().stationName,
-                            lines = lines.map { fav ->
-                                val departures = if (boards != null) {
-                                    boards[FavoritesRepository.keyOf(fav.lineKey, fav.direction)]
-                                        ?.upcoming?.take(3)
-                                        ?.map { WidgetDeparture(it.waitMinutes, it.destination) }
-                                        ?: emptyList()
-                                } else {
-                                    previousLines["$stationId|${fav.lineCode}|${fav.direction}"]?.departures
-                                        ?: emptyList()
-                                }
-                                WidgetLine(
-                                    code = fav.lineCode,
-                                    color = fav.lineColor,
-                                    textColor = fav.lineTextColor,
-                                    direction = fav.direction,
-                                    departures = departures,
-                                )
-                            },
+                WidgetStation(
+                    id = stationId,
+                    name = lines.first().stationName,
+                    stale = boards == null,
+                    lines = lines.map { fav ->
+                        val departures = if (boards != null) {
+                            boards[fav]
+                                ?.upcoming?.take(3)
+                                ?.map { WidgetDeparture(it.waitMinutes, it.destination) }
+                                ?: emptyList()
+                        } else {
+                            previousLines["$stationId|${fav.lineCode}|${fav.direction}|${fav.stopName}"]?.departures
+                                ?: emptyList()
+                        }
+                        WidgetLine(
+                            code = fav.lineCode,
+                            color = fav.lineColor,
+                            textColor = fav.lineTextColor,
+                            direction = fav.direction,
+                            departures = departures,
+                            stopName = fav.stopName,
                         )
-                    }
-                }.awaitAll()
+                    },
+                )
             }
             return WidgetSnapshot(
                 stations = stations,
                 updatedAt = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),
                 fetchedAt = System.currentTimeMillis(),
+                error = error,
             )
+        }
+
+        private fun Throwable.shortReason(): String = when (this) {
+            is HttpException -> when (code()) {
+                401, 403 -> "clé API refusée"
+                429 -> "trop de requêtes"
+                else -> "erreur HTTP ${code()}"
+            }
+            is IOException -> "hors ligne"
+            else -> javaClass.simpleName
         }
     }
 }
 
-/** Fetches fresh data for the tapped widget, then redraws it. */
+/** ↻ button: marks the widget as loading and hands the fetch to [WidgetRefreshWorker]. */
 class RefreshFavoritesWidget : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        FavoritesWidget.refresh(context, glanceId)
+        FavoritesWidget.requestRefresh(context, glanceId)
+    }
+}
+
+/** Fetches departures for all widget instances; waits for a network connection if needed. */
+class WidgetRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        FavoritesWidget.fetchAndStoreAll(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        private const val WORK_NAME = "favorites-widget-refresh"
+
+        fun enqueue(context: Context) {
+            val request = OneTimeWorkRequestBuilder<WidgetRefreshWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            // REPLACE: a tap while a refresh is pending restarts it rather than queueing a second.
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+        }
     }
 }
 
 @Serializable
-data class WidgetSnapshot(val stations: List<WidgetStation>, val updatedAt: String, val fetchedAt: Long)
+data class WidgetSnapshot(
+    val stations: List<WidgetStation>,
+    val updatedAt: String,
+    val fetchedAt: Long,
+    /** Short French reason when at least one station couldn't be refreshed. */
+    val error: String? = null,
+)
 
 @Serializable
-data class WidgetStation(val id: String, val name: String, val lines: List<WidgetLine>)
+data class WidgetStation(
+    val id: String,
+    val name: String,
+    val lines: List<WidgetLine>,
+    /** True when this refresh failed and [lines] still hold the previous departures. */
+    val stale: Boolean = false,
+)
 @Serializable
 data class WidgetLine(
     val code: String,
@@ -197,6 +268,8 @@ data class WidgetLine(
     val textColor: Long,
     val direction: String,
     val departures: List<WidgetDeparture>,
+    /** Bus stop, when the station has several (two 116 favourites at Val de Fontenay). */
+    val stopName: String? = null,
 )
 @Serializable
 data class WidgetDeparture(val waitMinutes: Long, val destination: String?)
@@ -220,7 +293,7 @@ private fun WidgetContent(snapshot: WidgetSnapshot?, loading: Boolean) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxWidth()) {
             Text(
-                text = "Favoris — ${snapshot?.updatedAt ?: "…"}",
+                text = "Favoris — ${snapshot?.updatedAt ?: "…"}" + (snapshot?.error?.let { " · ⚠ $it" } ?: ""),
                 style = TextStyle(
                     color = GlanceTheme.colors.onSurfaceVariant,
                     fontSize = 12.sp,
@@ -268,7 +341,7 @@ private fun StationBlock(station: WidgetStation) {
             .clickable(actionStartActivity(openStationIntentHolder(station))),
     ) {
         Text(
-            text = station.name,
+            text = if (station.stale) "${station.name} ⚠" else station.name,
             style = TextStyle(color = GlanceTheme.colors.onSurface, fontWeight = FontWeight.Bold),
         )
         station.lines.forEach { WidgetLineRow(it) }
@@ -292,8 +365,8 @@ private fun WidgetLineRow(line: WidgetLine) {
     ) {
         Badge(line)
         Spacer(GlanceModifier.width(8.dp))
-        if (mixed) {
-            Column(modifier = GlanceModifier.defaultWeight()) {
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            if (mixed) {
                 line.departures.forEach { dep ->
                     Text(
                         text = "${if (dep.waitMinutes <= 0) "0" else dep.waitMinutes} min → ${dep.destination ?: line.direction}",
@@ -301,14 +374,20 @@ private fun WidgetLineRow(line: WidgetLine) {
                         maxLines = 1,
                     )
                 }
+            } else {
+                val waits = line.departures.joinToString(" · ") { if (it.waitMinutes <= 0) "0" else it.waitMinutes.toString() }
+                Text(
+                    text = if (waits.isBlank()) "—" else "$waits min",
+                    style = TextStyle(color = GlanceTheme.colors.onSurface),
+                )
             }
-        } else {
-            val waits = line.departures.joinToString(" · ") { if (it.waitMinutes <= 0) "0" else it.waitMinutes.toString() }
-            Text(
-                text = if (waits.isBlank()) "—" else "$waits min",
-                style = TextStyle(color = GlanceTheme.colors.onSurface),
-                modifier = GlanceModifier.defaultWeight(),
-            )
+            line.stopName?.let { stop ->
+                Text(
+                    text = stop,
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

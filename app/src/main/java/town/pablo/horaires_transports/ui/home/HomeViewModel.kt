@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import town.pablo.horaires_transports.HorairesApp
 import town.pablo.horaires_transports.data.FavoritesRepository
 import town.pablo.horaires_transports.data.TransitRepository
+import town.pablo.horaires_transports.data.local.FavoriteLine
 import town.pablo.horaires_transports.domain.DirectionBoard
 
 sealed interface BoardState {
@@ -31,8 +32,8 @@ data class HomeUiState(
     val items: List<HomeItem> = emptyList(),
 )
 
-/** A favourited station with the set of (line|direction) keys chosen for it. */
-private data class FavStation(val stationId: String, val stationName: String, val favKeys: Set<String>)
+/** A favourited station with the favourite rows chosen for it. */
+private data class FavStation(val stationId: String, val stationName: String, val favs: List<FavoriteLine>)
 
 class HomeViewModel(
     private val transit: TransitRepository,
@@ -48,7 +49,7 @@ class HomeViewModel(
                 FavStation(
                     stationId = stationId,
                     stationName = rows.first().stationName,
-                    favKeys = rows.map { FavoritesRepository.keyOf(it.lineKey, it.direction) }.toSet(),
+                    favs = rows,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -80,8 +81,9 @@ class HomeViewModel(
         viewModelScope.launch {
             boards.update(station.stationId, BoardState.Loading)
             val result = runCatching {
-                transit.getStationBoard(station.stationId).directions
-                    .filter { FavoritesRepository.keyOf(it.line.key, it.direction) in station.favKeys }
+                val boards = transit.getStationBoard(station.stationId).directions
+                val matched = FavoritesRepository.matchBoards(station.favs, boards).values.toSet()
+                boards.filter { it in matched }
                     .map { it.copy(upcoming = it.upcoming.take(HOME_MAX_DEPARTURES)) }
             }
             result.exceptionOrNull()?.let {

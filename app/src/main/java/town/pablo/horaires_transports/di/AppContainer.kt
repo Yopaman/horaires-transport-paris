@@ -1,13 +1,8 @@
 package town.pablo.horaires_transports.di
 
 import android.content.Context
-import android.util.Log
 import androidx.room.Room
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -73,10 +68,10 @@ class AppContainer(private val appContext: Context) {
         appContext.applicationContext,
         AppDatabase::class.java,
         "horaires.db",
-    ).fallbackToDestructiveMigration(dropAllTables = true).build()
-
-    /** App-lifetime scope for fire-and-forget work (widget refresh after favourites change). */
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    )
+        .addMigrations(AppDatabase.MIGRATION_2_3)
+        .fallbackToDestructiveMigration(dropAllTables = true)
+        .build()
 
     val transitRepository = TransitRepository(navitiaService, siriService)
     val favoritesRepository = FavoritesRepository(
@@ -86,9 +81,6 @@ class AppContainer(private val appContext: Context) {
 
     /** Refresh every placed widget in the background (favourites or API key changed). */
     fun refreshWidgets() {
-        appScope.launch {
-            runCatching { FavoritesWidget.refreshAll(appContext.applicationContext) }
-                .onFailure { Log.e("Horaires", "widget refresh failed", it) }
-        }
+        FavoritesWidget.refreshAll(appContext.applicationContext)
     }
 }

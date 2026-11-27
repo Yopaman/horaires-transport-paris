@@ -25,6 +25,7 @@
     <string name="minutes_short">min</string>
     <string name="realtime">temps réel</string>
     <string name="theoretical">théorique</string>
+    <string name="stop_name">Arrêt %1$s</string>
     <string name="first_last_summary">Premier %1$s · Dernier %2$s</string>
     <string name="generic_error">Impossible de charger les horaires. Vérifiez la connexion et la clé API.</string>
     <string name="missing_key">Clé API IDFM manquante. Ajoutez-la depuis l\'écran d\'accueil (⚙).</string>
