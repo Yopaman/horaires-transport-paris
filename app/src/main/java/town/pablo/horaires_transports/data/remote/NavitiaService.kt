@@ -58,6 +58,15 @@ interface NavitiaService {
         @Query("disable_geojson") disableGeojson: Boolean = true,
     ): PtObjectsResponse
 
+    /** Every line of a physical mode ("physical_mode:Metro"), with its colours. */
+    @GET("physical_modes/{mode}/lines")
+    suspend fun linesOfMode(
+        @Path("mode", encoded = true) physicalModeId: String,
+        @Query("count") count: Int = 200,
+        @Query("depth") depth: Int = 0,
+        @Query("disable_geojson") disableGeojson: Boolean = true,
+    ): LinesResponse
+
     companion object {
         const val BASE_URL = "https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/"
     }

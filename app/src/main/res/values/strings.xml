@@ -43,6 +43,37 @@
     <string name="api_key_invalid">Clé refusée par l\'API. Vérifiez qu\'elle est correctement copiée.</string>
     <string name="api_key_privacy">La clé reste sur cet appareil et n\'est envoyée qu\'à l\'API PRIM.</string>
 
+    <!-- Navigation -->
+    <string name="nav_home">Accueil</string>
+    <string name="nav_traffic">Trafic</string>
+
+    <!-- Traffic -->
+    <string name="traffic_title">Trafic</string>
+    <string name="traffic_subtitle">État des lignes en temps réel</string>
+    <string name="traffic_error">Impossible de charger l\'info trafic. Vérifiez la connexion et la clé API.</string>
+    <string name="retry">Réessayer</string>
+    <string name="traffic_status_normal">Trafic normal</string>
+    <string name="traffic_status_works">Travaux prévus</string>
+    <string name="traffic_status_disrupted">Trafic perturbé</string>
+    <string name="traffic_status_blocked">Trafic interrompu</string>
+    <string name="traffic_line_title">%1$s %2$s</string>
+    <string name="traffic_line_cd">Ligne %1$s, %2$s</string>
+    <string name="traffic_current">En cours</string>
+    <string name="traffic_upcoming">À venir</string>
+    <string name="traffic_no_message">Aucune perturbation en cours ni prévue sur cette ligne.</string>
+    <string name="traffic_line_unknown">Ligne introuvable.</string>
+    <string name="traffic_until_time">Jusqu\'à %1$s</string>
+    <string name="traffic_until_date">Jusqu\'au %1$s à %2$s</string>
+    <string name="traffic_until_further">Jusqu\'à nouvel ordre</string>
+    <string name="traffic_from_time">À partir de %1$s</string>
+    <string name="traffic_from_date">À partir du %1$s à %2$s</string>
+    <string name="show_more">Afficher le détail</string>
+    <string name="show_less">Masquer le détail</string>
+    <plurals name="traffic_affected_count">
+        <item quantity="one">%1$d perturbée</item>
+        <item quantity="other">%1$d perturbées</item>
+    </plurals>
+
     <!-- Widget -->
     <string name="widget_title">Favoris — Horaires</string>
     <string name="widget_description">Prochains passages de vos stations favorites.</string>

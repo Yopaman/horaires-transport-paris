@@ -14,7 +14,9 @@ import retrofit2.Retrofit
 import town.pablo.horaires_transports.data.remote.ApiKeyInterceptor
 import town.pablo.horaires_transports.data.remote.NavitiaService
 import town.pablo.horaires_transports.data.remote.SiriService
+import town.pablo.horaires_transports.data.remote.TrafficService
 import town.pablo.horaires_transports.domain.DirectionBoard
+import town.pablo.horaires_transports.domain.TransportMode
 
 /**
  * Checks against the live PRIM API. Skipped unless the PRIM_API_KEY environment variable is set:
@@ -24,6 +26,7 @@ import town.pablo.horaires_transports.domain.DirectionBoard
 class LiveApiTest {
 
     private lateinit var repo: TransitRepository
+    private lateinit var traffic: TrafficRepository
 
     @Before
     fun setUp() {
@@ -40,6 +43,10 @@ class LiveApiTest {
         repo = TransitRepository(
             service(NavitiaService.BASE_URL, NavitiaService::class.java),
             service(SiriService.BASE_URL, SiriService::class.java),
+        )
+        traffic = TrafficRepository(
+            service(NavitiaService.BASE_URL, NavitiaService::class.java),
+            service(TrafficService.BASE_URL, TrafficService::class.java),
         )
     }
 
@@ -74,5 +81,17 @@ class LiveApiTest {
         val atStop = repo.getStationBoard(hit.id).directions.filter { it.stopKey == hit.stopKey }
         atStop.forEach { println(it.describe()) }
         assertTrue("63 not at Maison de la RATP", atStop.any { it.line.code == "63" })
+    }
+
+    @Test
+    fun `traffic lists every rail line with its state`() = runBlocking {
+        val overview = traffic.getOverview()
+        overview.groups.forEach { g ->
+            println("${g.mode}: " + g.lines.joinToString { "${it.line.code}=${it.status} (${it.current.size}/${it.upcoming.size})" })
+        }
+        val codes = overview.groups.associate { g -> g.mode to g.lines.map { it.line.code } }
+        assertEquals(listOf("A", "B", "C", "D", "E"), codes[TransportMode.RER])
+        assertTrue("metro 14 missing", "14" in codes[TransportMode.METRO].orEmpty())
+        assertTrue("tram T3a missing", "T3a" in codes[TransportMode.TRAM].orEmpty())
     }
 }

@@ -58,11 +58,16 @@ d'authentification"); no per-API subscription is needed.
 
 ## Data sources & quirks
 
-Two feeds, both authenticated with the `apikey` header:
+Three feeds, all authenticated with the `apikey` header:
 
 - **Navitia general v2** — `…/marketplace/v2/navitia/` (the base is already the `idfm` region root;
   **no** `coverage/…` segment). `places` for search; `stop_areas/{id}/stop_schedules` for boards.
 - **SIRI Lite stop-monitoring** — `…/marketplace/stop-monitoring?MonitoringRef=STIF:StopArea:SP:{num}:`.
+- **Disruptions bulk** — `…/marketplace/disruptions_bulk/disruptions/v2`: every current *and planned*
+  disruption (~1 MB, mostly buses) with `lines[].impactedObjects` (type line / stop_point / network →
+  `disruptionIds`). Drives the "Trafic" tab (`TrafficRepository`, cached 60 s, shared with the line
+  screen). The line list per mode comes from Navitia `physical_modes/{id}/lines` (the bulk only lists
+  disrupted lines).
 
 Non-obvious behaviour verified against the live API:
 
@@ -86,6 +91,10 @@ Non-obvious behaviour verified against the live API:
   `FavoritesRepository.matchBoards`.
 - **Search**: `places` doesn't index individual stops (stop_points); `pt_objects?type[]=stop_point`
   does. Stop hits open the parent stop_area filtered to that stop place (`stop` nav argument).
+- **Traffic status**: a disruption is current when `now` (Paris time) falls in one of its
+  `applicationPeriods`; ended ones are dropped. `BLOQUANTE` on **stops only** (e.g. "Saint-Michel
+  non desservi" on metro 4) must not paint the whole line as interrupted: stop-only works → works,
+  other stop-only → disrupted (`Disruption.lineStatus`). Messages are HTML (`AnnotatedString.fromHtml`).
 
 The pure mapping (`buildStationBoard`, SIRI parsing, terminus resolution, fuzzy matching) lives in
 `data/TransitRepository.kt` and is unit-tested with no Android deps
@@ -100,7 +109,8 @@ data/local/    Room: FavoriteLine entity/DAO, AppDatabase (line-level favourites
 data/          TransitRepository (board building), FavoritesRepository
 domain/        Models (Station, LineRef, Departure, DirectionBoard, StationBoard), Modes helpers
 di/            AppContainer — manual DI held by HorairesApp
-ui/            Compose screens (setup, home, search, detail) + ViewModels, theme, components, format
+ui/            Compose screens (setup, home, search, detail, traffic) + ViewModels, theme, components, format;
+               AppNavHost holds the bottom bar (Accueil / Trafic), shown on top-level routes only
 widget/        Glance FavoritesWidget + WidgetRefreshWorker (fetch runs in WorkManager, never on a timer)
 ```
 

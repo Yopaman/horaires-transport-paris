@@ -11,11 +11,13 @@ import retrofit2.Retrofit
 import town.pablo.horaires_transports.BuildConfig
 import town.pablo.horaires_transports.data.ApiKeyStore
 import town.pablo.horaires_transports.data.FavoritesRepository
+import town.pablo.horaires_transports.data.TrafficRepository
 import town.pablo.horaires_transports.data.TransitRepository
 import town.pablo.horaires_transports.data.local.AppDatabase
 import town.pablo.horaires_transports.data.remote.ApiKeyInterceptor
 import town.pablo.horaires_transports.data.remote.NavitiaService
 import town.pablo.horaires_transports.data.remote.SiriService
+import town.pablo.horaires_transports.data.remote.TrafficService
 import town.pablo.horaires_transports.widget.FavoritesWidget
 import java.util.concurrent.TimeUnit
 
@@ -64,6 +66,13 @@ class AppContainer(private val appContext: Context) {
         .build()
         .create(SiriService::class.java)
 
+    private val trafficService: TrafficService = Retrofit.Builder()
+        .baseUrl(TrafficService.BASE_URL)
+        .client(okHttpClient)
+        .addConverterFactory(converterFactory)
+        .build()
+        .create(TrafficService::class.java)
+
     private val database: AppDatabase = Room.databaseBuilder(
         appContext.applicationContext,
         AppDatabase::class.java,
@@ -74,6 +83,7 @@ class AppContainer(private val appContext: Context) {
         .build()
 
     val transitRepository = TransitRepository(navitiaService, siriService)
+    val trafficRepository = TrafficRepository(navitiaService, trafficService)
     val favoritesRepository = FavoritesRepository(
         dao = database.favoriteDao(),
         onFavoritesChanged = { refreshWidgets() },
