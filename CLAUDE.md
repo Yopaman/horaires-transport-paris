@@ -134,4 +134,7 @@ widget/        Glance FavoritesWidget + WidgetRefreshWorker (fetch runs in WorkM
 ## Housekeeping
 
 Don't commit build artifacts (`app/release/`, `/build`) or IDE files (`.idea/…`). `local.properties`
-is git-ignored. Never hardcode an API key. Commit only when asked; the user pushes manually.
+is git-ignored. Never hardcode an API key. **Always commit iteratively**: commit each
+coherent step as soon as it builds and its tests pass (one feature/fix per commit, conventional
+`feat:`/`fix:`/`build:`/`docs:` messages), without waiting to be asked. Never push: the user pushes
+manually.
